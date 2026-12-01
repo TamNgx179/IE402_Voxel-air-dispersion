@@ -78,7 +78,7 @@ describe.skipIf(!db.ok)('SimulationExecutor (e2e, real Python solver)', () => {
       expect(run.status, run.error?.message).toBe('succeeded');
       expect(run.scenario.id).toBe(scenario);
       expect(run.emission_multiplier).toBe(multiplier);
-      expect(run.model_version).toMatch(/^0\.1\.0/);
+      expect(run.model_version).toMatch(/^0\.2\.0\+/);
       expect(run.warnings.join(' ')).toMatch(/fixed-time run/);
       expect(run.verification.status).toBe('pass');
       expect(run.verification.checks.map((item: any) => item.name)).toContain(
