@@ -4,7 +4,7 @@
 
 [project]
 name = "ie402-voxel-air-dispersion"
-version = "0.1.0"
+version = "0.2.0"
 description = "Urban air-pollution dispersion on a 3D GIS voxel grid"
 requires-python = ">=3.10"
 

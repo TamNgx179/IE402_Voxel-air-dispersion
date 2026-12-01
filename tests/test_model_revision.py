@@ -6,7 +6,7 @@ from src.solver import model_version
 @pytest.mark.parametrize('revision', ['1488642', '1488642-dirty', 'a' * 40, 'unknown'])
 def test_container_revision_is_preserved(monkeypatch, revision):
     monkeypatch.setenv('MODEL_REVISION', revision)
-    assert model_version() == f'0.1.0+{revision}'
+    assert model_version() == f'0.2.0+{revision}'
 
 
 @pytest.mark.parametrize('revision', ['main', '../main', 'secret value', 'ABC1234'])

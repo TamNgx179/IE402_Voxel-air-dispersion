@@ -138,6 +138,10 @@ meteorology:
 # ============================================================
 
 wind:
+  # Versioned mean-building-wake coefficients, applied to every real FV run.
+  wake:
+    cavity_strength: 0.75
+    wake_length_factor: 3.0
   poisson_method: "cg"
   profile_exponent: 0.25
   reference_height_m: 10.0
@@ -306,6 +310,11 @@ emissions:
 # ============================================================
 
 transport:
+  # Bounded scalar mixing on corrected mean wind; this is not LES.
+  mixing:
+    cs: 0.17
+    schmidt: 0.7
+    max_addition_m2_s: 10.0
 
   # B5: same explicit face-flux FV operator, preassembled as a sparse matrix.
   implementation: "sparse"

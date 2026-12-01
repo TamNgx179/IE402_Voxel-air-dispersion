@@ -80,7 +80,8 @@ def _face_flux_divergence_staggered(
             interior_velocity * left,
             interior_velocity * right,
         )
-        diffusive = -diffusivity * (right - left) / spacing_m
+        k_face = interior_diffusivity(diffusivity, axis)
+        diffusive = -k_face * (right - left) / spacing_m
         flux[1:-1] = advective + diffusive
 
     # Clean inflow and advective outflow. Diffusive domain flux is zero.
@@ -128,7 +129,7 @@ def transport_step_faces(
         raise ValueError("solid mask must match concentration")
 
     uf, vf, wf = face_velocity
-    kz, ky, kx = _as_triplet(diffusivity)
+    kz, ky, kx = diffusivity_components(diffusivity, concentration.shape)
     components = ((wf, kz, dz_m, 0, True, dx_m * dy_m),
                   (vf, ky, dy_m, 1, False, dx_m * dz_m),
                   (uf, kx, dx_m, 2, False, dy_m * dz_m))
@@ -176,8 +177,16 @@ def cfl_time_step_faces(
         raise ValueError("courant must be in (0, 1]")
     uf, vf, wf = face_velocity
     advective_rate = np.max(np.abs(uf)) / dx_m + np.max(np.abs(vf)) / dy_m + np.max(np.abs(wf)) / dz_m
-    kz, ky, kx = _as_triplet(diffusivity)
-    diffusive_rate = kz / dz_m**2 + ky / dy_m**2 + kx / dx_m**2
+    shape = (uf.shape[0], uf.shape[1], uf.shape[2] - 1)
+    kz, ky, kx = diffusivity_components(diffusivity, shape)
+    diffusive_rate = float(np.max(kz)) / dz_m**2 + float(np.max(ky)) / dy_m**2 + float(np.max(kx)) / dx_m**2
+    if any(np.ndim(k) for k in (kz, ky, kx)):
+        # A nonnegative FV update requires the SUM of outgoing advective and
+        # diffusive rates. Max cell coefficients also bound their face averages.
+        rate = advective_rate + 2 * diffusive_rate
+        if rate <= 0:
+            raise ValueError("A zero velocity and zero diffusivity impose no limit.")
+        return float(courant / rate)
     limits = ([1.0 / advective_rate] if advective_rate > 0.0 else [])
     if diffusive_rate > 0.0:
         limits.append(0.5 / diffusive_rate)
@@ -208,6 +217,28 @@ def _as_triplet(value: float | Iterable[float]) -> tuple[float, float, float]:
         )
 
     return values
+
+
+def diffusivity_components(value, shape):
+    """Validated scalar or (Kz,Ky,Kx), each scalar or cell-centred array."""
+    values = (value,) * 3 if np.isscalar(value) else tuple(value)
+    if len(values) != 3:
+        raise ValueError("diffusivity must be scalar or (Kz,Ky,Kx)")
+    result = []
+    for k in values:
+        a = np.asarray(k, dtype=float)
+        if (a.ndim and a.shape != shape) or not np.isfinite(a).all() or np.any(a < 0):
+            raise ValueError("diffusivity must be finite, nonnegative and match the grid")
+        result.append(float(a) if a.ndim == 0 else a)
+    return tuple(result)
+
+
+def interior_diffusivity(k, axis):
+    """One shared face coefficient for both adjacent cells preserves mass."""
+    if np.ndim(k) == 0:
+        return k
+    a = np.moveaxis(k, axis, 0)
+    return .5 * (a[:-1] + a[1:])
 
 
 def _face_flux_divergence(

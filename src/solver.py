@@ -38,6 +38,8 @@ import xarray as xr
 import yaml
 
 from src.wind import power_law_profile, project_mass_consistent
+from src.wind.wake import WakeSettings, initialize_wake
+from src.wind.mixing import MixingSettings, mixing_diffusivity
 from src.convergence import SteadyStateMonitor
 from src.wind.web_vectors import export_vectors
 from src.fv_operator import SparseFVStepper
@@ -376,7 +378,7 @@ def initial_wind(inputs: dict, solid: np.ndarray) -> tuple[np.ndarray, np.ndarra
     return u0, v0, w0
 
 
-def write_wind_result(path: Path, result, grid: dict, crs: str) -> None:
+def write_wind_result(path: Path, result, grid: dict, crs: str, metadata=None) -> None:
     coords = _coords(grid)
     ds = xr.Dataset(
         {
@@ -392,6 +394,8 @@ def write_wind_result(path: Path, result, grid: dict, crs: str) -> None:
     )
     for name in ds.data_vars:
         ds[name].attrs["units"] = "m s-1"
+    if metadata is not None:
+        ds.attrs["building_effects"] = json.dumps(metadata, sort_keys=True)
     ds["z"].attrs.update(units="m", positive="up")
     ds.to_netcdf(path, encoding={name: {"zlib": True, "complevel": 4} for name in ds.data_vars})
 
@@ -493,10 +497,20 @@ def run_real(args: argparse.Namespace, out: Path, started: str, clock: float) ->
     progress("setup", 1.0)
 
     wind_cfg = inputs["config"].get("wind") or {}
+    transport_cfg = inputs["config"].get("transport") or {}
+    try:
+        wake_settings = WakeSettings.parse(wind_cfg.get("wake"))
+        mixing_settings = MixingSettings.parse(transport_cfg.get("mixing"))
+        u0, v0, w0, wake_info = initialize_wake(
+            *initial_wind(inputs, solid), solid,
+            dx=grid["dx_m"], dy=grid["dy_m"], dz=grid["dz_m"], settings=wake_settings,
+        )
+    except (TypeError, ValueError) as exc:
+        raise SolverError(EXIT_INPUT, str(exc)) from exc
     progress("wind", 0.0)
     try:
         wind = project_mass_consistent(
-            *initial_wind(inputs, solid), solid,
+            u0, v0, w0, solid,
             dx=float(grid["dx_m"]), dy=float(grid["dy_m"]), dz=float(grid["dz_m"]),
             alpha1=float(wind_cfg.get("alpha1", 1.0)), alpha2=float(wind_cfg.get("alpha2", 1.0)),
             omega=float(wind_cfg.get("omega", 1.78)),
@@ -519,12 +533,25 @@ def run_real(args: argparse.Namespace, out: Path, started: str, clock: float) ->
         )
     progress("wind", 1.0)
 
-    transport_cfg = inputs["config"].get("transport") or {}
     diffusivity = (
         float(transport_cfg.get("vertical_diffusivity_m2_s", 1.0)),
         float(transport_cfg.get("horizontal_diffusivity_m2_s", 2.0)),
         float(transport_cfg.get("horizontal_diffusivity_m2_s", 2.0)),
     )
+    try:
+        # Validate even the scalar baseline; invalid coefficients must not enter
+        # either sparse assembly or an explicit diffusion update.
+        TRANSPORT.diffusivity_components(diffusivity, solid.shape)
+        kt = mixing_diffusivity(wind, solid,
+            (grid["dz_m"], grid["dy_m"], grid["dx_m"]), mixing_settings)
+    except (TypeError, ValueError) as exc:
+        raise SolverError(EXIT_INPUT, str(exc)) from exc
+    base_diffusivity = diffusivity
+    diffusivity = tuple(k + kt for k in diffusivity)
+    ex, ey = wind_vector(inputs["scenario"])
+    norm = math.hypot(ex, ey)
+    reverse_count = int(np.count_nonzero((wind.u * ex + wind.v * ey < -1e-8 * max(norm, 1)) & ~solid))
+    wake_info["reversed_air_cells_after_projection"] = reverse_count
     faces = (wind.uf, wind.vf, wind.wf)
     target = float(transport_cfg.get("courant_target", 0.5))
     dt = TRANSPORT.cfl_time_step_faces(
@@ -601,12 +628,17 @@ def run_real(args: argparse.Namespace, out: Path, started: str, clock: float) ->
 
     progress("export", 0.0)
     warnings = ['Diagnostic wind/FV simulation with GIS/EDGAR inputs; not validated against field observations']
+    warnings.append("Parameterized mean building wake and strain-based scalar mixing; not time-resolved turbulence")
+    if wake_info["unresolved_blocks"]:
+        warnings.append(f'{wake_info["unresolved_blocks"]} blocks have cavities too small for this grid and were skipped')
     if criterion == 'fixed_time':
         warnings.append('fixed-time run; steady state not established')
     display = concentration * 1e9
     display[solid] = np.nan
-    write_wind_result(out / "wind.nc", wind, grid, inputs["crs"])
-    export_vectors(out / 'wind-vectors.json', wind, solid, grid, inputs['crs'], args.run_id)
+    write_wind_result(out / "wind.nc", wind, grid, inputs["crs"], wake_info)
+    # 10 m horizontal sampling on the standard 5 m grid retains small lee zones
+    # better than the former 25 m spacing. The viewer still uses solved faces.
+    export_vectors(out / 'wind-vectors.json', wind, solid, grid, inputs['crs'], args.run_id, stride=2)
     write_concentration(out / "concentration.nc", display.astype(np.float32), grid, inputs["crs"], warnings)
     write_columns(out / "columns.csv.gz", display)
     speed = max(float(np.max(np.abs(wind.u))), float(np.max(np.abs(wind.v))), float(np.max(np.abs(wind.w))))
@@ -620,7 +652,12 @@ def run_real(args: argparse.Namespace, out: Path, started: str, clock: float) ->
         "poisson_method": wind_cfg.get('poisson_method','sor'),
         "transport_implementation": implementation,
         "face_divergence_max_s_1": divergence, "wall_flux_max_m_s": wall,
-        "physical_diffusivity_m2_s": {"vertical": diffusivity[0], "horizontal": diffusivity[1]},
+        "physical_diffusivity_m2_s": {"vertical": base_diffusivity[0], "horizontal": base_diffusivity[1]},
+        "building_effects": wake_info,
+        "mixing": {"model": "mean-strain-v1", "cs": mixing_settings.cs,
+                   "schmidt": mixing_settings.schmidt, "max_addition_m2_s": mixing_settings.max_addition_m2_s,
+                   "actual_max_addition_m2_s": float(kt.max()),
+                   "mean_addition_m2_s": float(kt[~solid].mean())},
         "numerical_diffusion_m2_s": TRANSPORT.numerical_diffusion(speed, min(grid["dx_m"], grid["dy_m"]), realised_courant),
     }
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")

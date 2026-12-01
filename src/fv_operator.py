@@ -1,4 +1,4 @@
-"""Constant-coefficient sparse representation of the SAME face-flux FV step.
+"""Time-independent sparse representation of the SAME face-flux FV step.
 
 Precomputes geometry/flux coefficients once, avoiding full-array allocation at
 every time step. No implicit solve, alternative boundary condition or clipping.
@@ -16,12 +16,16 @@ class SparseFVStepper:
         diagonal=np.zeros(n); escape=np.zeros(n)
         rows=[]; cols=[]; values=[]
         # Array order z,y,x; face components arrive uf,vf,wf.
+        diffusivity = transport.diffusivity_components(diffusivity, source.shape)
         for axis,(velocity,k,d) in enumerate(zip((faces[2],faces[1],faces[0]),diffusivity,spacing)):
             c=np.moveaxis(ids,axis,0); s=np.moveaxis(solid,axis,0); v=np.moveaxis(velocity,axis,0)
             connected=~(s[:-1]|s[1:])
             left=c[:-1][connected]; right=c[1:][connected]; speed=v[1:-1][connected]
-            a=(np.maximum(speed,0)+k/d)/d
-            b=(np.minimum(speed,0)-k/d)/d
+            k_face = transport.interior_diffusivity(k, axis)
+            if np.ndim(k_face):
+                k_face = k_face[connected]
+            a=(np.maximum(speed,0)+k_face/d)/d
+            b=(np.minimum(speed,0)-k_face/d)/d
             np.add.at(diagonal,left,-a); np.add.at(diagonal,right,b)
             rows.extend([left,right]); cols.extend([right,left]); values.extend([-b,a])
             for side in (0,-1):

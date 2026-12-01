@@ -9,6 +9,7 @@ import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 
 from src.wind import project_mass_consistent
+from src.wind.wake import MODEL, WakeSettings, initialize_wake
 
 
 def read_points(path, digest, columns):
@@ -30,6 +31,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--wake", action="store_true", help="Compare production mean wake with the projection-only reference")
     args = parser.parse_args()
     b = 0.08
     height = 2 * b
@@ -51,7 +53,9 @@ def main():
 
     initial = np.broadcast_to(profile(z)[:, None, None], solid.shape).copy()
     zero = np.zeros_like(initial)
-    wind = project_mass_consistent(initial, zero, zero, solid, dx=dx, dy=dy, dz=dz,
+    u0, v0, w0, wake_info = initialize_wake(initial, zero, zero, solid,
+        dx=dx, dy=dy, dz=dz, settings=WakeSettings()) if args.wake else (initial, zero, zero, {"model": "projection-only"})
+    wind = project_mass_consistent(u0, v0, w0, solid, dx=dx, dy=dy, dz=dz,
                                    method="cg", tolerance=1e-4, max_iter=10000)
 
     # A stencil touching the obstacle is excluded instead of treating solids as air.
@@ -65,7 +69,13 @@ def main():
     inlet = np.column_stack([profile(measured[:, 2]), np.zeros((len(measured), 2))])
     scale = float(profile(height))
     results = {}
-    for name, selection in (("all", valid), ("wake", valid & wake)):
+    stations = np.unique(measured[valid, 0])
+    held_out = np.isin(measured[:, 0], stations[1::2])
+    selections = [("all", valid), ("wake", valid & wake), ("outside_wake", valid & ~wake)]
+    selections += [(f"{split}_{region}", valid & selected & region_mask)
+        for split, selected in (("development", ~held_out), ("held_out", held_out))
+        for region, region_mask in (("wake", wake), ("outside_wake", ~wake))]
+    for name, selection in selections:
         if not np.any(selection):
             raise ValueError(f"No comparable points in {name}")
         reverse = selection & (measured[:, 3] < 0)
@@ -81,6 +91,8 @@ def main():
                        spacing_m=[dx, dy, dz], block_size_m=[b, b, height],
                        bounds_m=[[-5 * b, 10 * b], [-4 * b, 4 * b], [0, 6 * b]],
                        reference_speed_m_s=scale, error_units="fraction of reference speed",
+                       building_effects=wake_info, held_out_x_m=stations[1::2].tolist(),
+                       face_divergence_max=float(np.max(np.abs(wind.divergence_after[~solid]))),
                        components=["u", "v", "w"], iterations=wind.iterations,
                        projection_residual=wind.sor_residual, results=results),
                   handle, indent=2, allow_nan=False)

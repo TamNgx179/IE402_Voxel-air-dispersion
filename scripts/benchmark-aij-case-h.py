@@ -15,6 +15,8 @@ from scipy.interpolate import RegularGridInterpolator
 from scripts.fv_study_support import mixing_protocol, stable_dt, transport
 from src.solver import model_version
 from src.wind import project_mass_consistent
+from src.wind.wake import MODEL, WakeSettings, initialize_wake
+from src.wind.mixing import MixingSettings, mixing_diffusivity
 
 RECORD = "https://zenodo.org/records/15429872"
 H = 0.20
@@ -39,9 +41,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--wake", action="store_true", help="Production mean-wake initialization")
+    parser.add_argument("--strain-mixing", action="store_true", help="Production bounded scalar mixing on mean wind")
+    parser.add_argument("--dt", type=float, help="Common explicit time step for a controlled comparison")
     parser.add_argument("--compare-mixing", action="store_true",
                         help="Compare fixed vertical mixing factors with a spatial holdout")
     args = parser.parse_args()
+    if args.strain_mixing and args.compare_mixing:
+        parser.error("--strain-mixing and --compare-mixing are separate experiments")
     approach = load_csv(args.data / "AF_caseH.csv", "1e5fd41fe8b5a7c7989ccfbb1c223ecb")
     points = load_csv(args.data / "RS_caseH.csv", "5eb92407a6f2b0a6aa65759081c2118a")
     # Create the output only after inputs verify, so a bad download can be retried.
@@ -59,7 +66,9 @@ def main():
     initial = np.broadcast_to(np.interp(z, approach["z (m)"], approach["U (m/s)"])[:, None, None],
                               solid.shape).copy()
     zero = np.zeros_like(initial)
-    wind = project_mass_consistent(initial, zero, zero, solid, dx=h, dy=h, dz=h,
+    u0, v0, w0, wake_info = initialize_wake(initial, zero, zero, solid,
+        dx=h, dy=h, dz=h, settings=WakeSettings()) if args.wake else (initial, zero, zero, {"model": "projection-only"})
+    wind = project_mass_consistent(u0, v0, w0, solid, dx=h, dy=h, dz=h,
                                    method="cg", tolerance=1e-4)
     # Estimate a constant eddy diffusivity from approach-flow shear stress and shear,
     # using a unit turbulent Schmidt number. Concentration observations are untouched.
@@ -80,7 +89,15 @@ def main():
     spacing = (h, h, h)
     variants, comparison_dt = mixing_protocol(wind, diffusivity, spacing)
     k = variants[1.0]
+    kt = mixing_diffusivity(wind, solid, spacing,
+        MixingSettings()) if args.strain_mixing else np.zeros_like(initial)
+    if args.strain_mixing:
+        k = tuple(value + kt for value in k)
     dt = comparison_dt if args.compare_mixing else stable_dt(wind, k, spacing)
+    if args.dt is not None:
+        if args.compare_mixing or not np.isfinite(args.dt) or args.dt <= 0 or args.dt > dt:
+            parser.error("--dt must be positive, within this variant's stable limit and separate from --compare-mixing")
+        dt = args.dt
     fields, metrics = transport(wind, source, solid, k, spacing, seconds=3, dt=dt, checkpoints=3)
     coords = observed[coordinates].to_numpy()[:, [2, 1, 0]]
     def sample(field):
@@ -93,7 +110,14 @@ def main():
     wake = (coords[:, 2] > 0) & (abs(coords[:, 1]) < .05) & (coords[:, 0] < H)
     result = {name: scores(measured[mask], predicted[mask])
               for name, mask in (("all", valid), ("wake", valid & wake), ("outside_wake", valid & ~wake))}
+    stations = np.unique(coords[valid, 2])
+    held_out = np.isin(coords[:, 2], stations[1::2])
+    for split, selected in (("development", ~held_out), ("held_out", held_out)):
+        for region, region_mask in (("wake", wake), ("outside_wake", ~wake)):
+            mask = valid & selected & region_mask
+            result[f"{split}_{region}"] = scores(measured[mask], predicted[mask])
     point_results = observed.assign(measured_cstar=measured, predicted_cstar=predicted, wake=wake)
+    point_results["split"] = np.where(~valid, "excluded", np.where(held_out, "held_out", "development"))
     comparison = None
     if args.compare_mixing:
         # Hold out complete streamwise stations, using positions alone before scoring.
@@ -145,6 +169,8 @@ def main():
     fig.colorbar(dots, ax=axes, label="Normalized tracer concentration")
     fig.savefig(args.out / "centre-plane.png", dpi=160)
     summary = dict(dataset=RECORD, license="CC BY 4.0", grid_spacing_m=h,
+                   building_effects=wake_info, strain_mixing=bool(args.strain_mixing),
+                   max_additional_diffusivity_m2_s=float(kt.max()), held_out_x_m=stations[1::2].tolist(),
                    model_version=model_version(),
                    input_sha256={name: hashlib.sha256((args.data / name).read_bytes()).hexdigest()
                                  for name in ("AF_caseH.csv", "RS_caseH.csv")},
