@@ -19,6 +19,8 @@
 
 The project combines a mass-consistent diagnostic wind field with finite-volume transport on a 3D voxel grid. The standard domain is 500 × 500 × 100 m with 500,000 cells of 5 × 5 × 2 m. The modeled concentrations represent the contribution of the selected emission source under the specified assumptions.
 
+New real FV runs use the [building-aware mean-wind pipeline](docs/WIND_MODEL.md), including parameterized lee-side recirculation, mass balancing and bounded scalar mixing. It is integrated into the normal Run action. The model document records reference validation, mesh sensitivity, known regressions and scientific limits.
+
 ## Table of Contents
 
 - [Features](#features)

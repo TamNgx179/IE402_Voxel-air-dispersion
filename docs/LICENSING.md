@@ -16,6 +16,8 @@ Project source, bundled datasets, dependencies and hosted map services have sepa
 
 The [scene manifest](../db/seeds/scene/scene_manifest.json) and [demo input manifest](../deploy/demo-inputs/manifest.json) identify the packaged sources and checksums. Keep unresolved permissions visible in the release review. Lecture PDFs are references for the course mapping and are kept outside the repository.
 
+The building-aware wind equations are independently implemented and explicitly adapted from published literature. [WIND_MODEL.md](WIND_MODEL.md) records the equations, deviations, AIJ dataset records and CC BY 4.0 attribution. No URock/UMEP or QES implementation is copied or bundled.
+
 ## Technical handoff inventory
 
 | Input | Frozen version and processing | Distribution status |

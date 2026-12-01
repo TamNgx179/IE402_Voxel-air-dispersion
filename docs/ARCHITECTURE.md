@@ -246,6 +246,8 @@ Wind stage phải giữ **corrected face velocities** `uf`, `vf`, `wf` như outp
 cell-centred `u,v,w` chỉ phục vụ vector plot và phân tích; transport không được nội suy lại từ
 chúng vì phép nội suy có thể phá tính divergence-free đã chứng minh ở face field.
 
+Building-aware wind initialization now precedes the mass projection in every real FV run. Its versioned cavity/wake coefficients and bounded mean-strain scalar mixing are captured in run snapshots and exported metadata. Both transport implementations share variable face diffusivities and a combined stability bound. The viewer consumes denser samples reconstructed from the authoritative corrected faces. See [model scope and validation](WIND_MODEL.md).
+
 **Transport (Tier 2).** Solve `∂C/∂t + ∇·(uC) − ∇·(K∇C) = S` in flux form: compute advective and
 diffusive fluxes on cell faces, difference them, step explicitly. Advection is first-order
 upwind, taking the value from the upstream cell; diffusion is central. Face fluxes are zeroed on

@@ -45,7 +45,7 @@ Các chuẩn đầu ra cần thể hiện: G1.1 (khái niệm/vector-raster/2D-3
 | Mã | Quy tắc |
 |---|---|
 | `BR-1` | Gọi đúng là **mass-consistent diagnostic wind model**, không gọi là Röckle đầy đủ hoặc CFD |
-| `BR-2` | Không giải phương trình động lượng; toà nhà tác động qua solid mask và face coefficients |
+| `BR-2` | Không giải phương trình động lượng. Mọi lần chạy FV thật dùng tham số hóa dòng gió trung bình sau công trình, hiệu chỉnh bảo toàn khối lượng và khuếch tán vô hướng có chặn, theo `WIND_MODEL.md`. Không gọi đây là mô phỏng nhiễu loạn theo thời gian. |
 | `BR-3` | Chất mô phỏng là PM2.5 thụ động, không phản ứng |
 | `BR-4` | Gaussian là baseline/đối chiếu, không phải solver voxel chính |
 | `BR-5` | Advection dùng first-order upwind; không dùng central differencing cho advection |
