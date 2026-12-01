@@ -34,7 +34,10 @@ describe('wind flow', () => {
       p = createParticles(f, 0);
     advance(f, p, 1);
     expect(p.every((a) => a.x >= 0 && a.x < 50 && (a.x < 15 || a.x >= 20))).toBe(true);
-    expect(p[0].x).toBe(p[0].seed.x);
+    // Blocked streaks restart exactly on their (new) seed.
+    const restarted = p.filter((a) => a.age === 0);
+    expect(restarted.length).toBeGreaterThan(0);
+    expect(restarted.every((a) => a.x === a.seed.x && a.y === a.seed.y)).toBe(true);
   });
 
   test('layer switch creates particles at that layer; zero wind stays finite', () => {
@@ -45,10 +48,10 @@ describe('wind flow', () => {
     expect(createParticles(f, 9).length).toBe(0);
   });
 
-  test('streaks follow the wind, fade out, then respawn at their seed so open areas never empty', () => {
+  test('streaks follow the wind, fade out, then respawn at a new seed so open areas never empty', () => {
     const f = field(0.01, 0),
       p = createParticles(f, 0);
-    const seedX = p[0].seed.x;
+    const seedX = p[0].x;
     p[0].age = 0;
     // 15 s of steady drift: still moving with the wind, fully visible.
     for (let n = 0; n < 150; n++) advance(f, p, 0.1);
@@ -57,10 +60,21 @@ describe('wind flow', () => {
     // Last 2 s fade out before the lifetime ends.
     for (let n = 0; n < 40; n++) advance(f, p, 0.1);
     expect(p[0].fade).toBeLessThan(1);
-    // Past the lifetime the streak restarts at its seed.
+    // Past the lifetime the streak restarts at a freshly drawn seed inside the layer.
     for (let n = 0; n < 20; n++) advance(f, p, 0.1);
     expect(p[0].age).toBeLessThan(PARTICLE_LIFETIME_S);
-    expect(p[0].x).toBeLessThan(seedX + 0.02);
+    expect(p[0].x).toBeLessThan(p[0].seed.x + 0.02);
+    expect(p[0].z).toBe(1);
+  });
+
+  test('seeds are scattered off the sampling lattice instead of forming rows', () => {
+    const f = field(),
+      p = createParticles(f, 0);
+    // Four solved samples at cell centres 12.5 / 37.5 m; seeds must not sit on them.
+    const offLattice = p.filter((a) => ![12.5, 37.5].includes(a.x) || ![12.5, 37.5].includes(a.y));
+    expect(offLattice.length).toBe(p.length);
+    expect(new Set(p.map((a) => `${a.x},${a.y}`)).size).toBe(p.length);
+    expect(p.every((a) => a.x >= 0 && a.x < 50 && a.y >= 0 && a.y < 50 && a.z === 1)).toBe(true);
   });
 
   test('raster fallback covers whole map, includes attribution, not study-area bounds', () => {

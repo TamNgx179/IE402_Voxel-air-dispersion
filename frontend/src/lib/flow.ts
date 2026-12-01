@@ -38,6 +38,8 @@ export interface FlowField {
   air: (x: number, y: number, z: number) => boolean;
   sample: (x: number, y: number, z: number) => number[] | null;
   maxSpeed: number;
+  /** Horizontal cell spacing between solved samples. */
+  stride?: number;
 }
 
 export function createField(
@@ -94,7 +96,7 @@ export function createField(
       }
     return total ? velocity.map((v) => v / total) : null;
   }
-  return { grid, layers, air, sample, maxSpeed };
+  return { grid, layers, air, sample, maxSpeed, stride: data.stride };
 }
 
 export interface Particle {
@@ -110,19 +112,57 @@ export interface Particle {
 /** Seconds a streak lives before respawning at its seed (initial ages are staggered 0-18 s). */
 export const PARTICLE_LIFETIME_S = 20;
 
-export function createParticles(field: FlowField | null, k: number): Particle[] {
-  const layer = field?.layers?.get(k);
-  if (!field || !layer) return [];
-  const stride = Math.max(1, Math.ceil(layer.vectors.length / 220));
-  return layer.vectors
-    .filter((_, n) => n % stride === 0)
-    .map((row, n) => {
-      const seed = { x: (row[0] + 0.5) * field.grid.dx_m, y: (row[1] + 0.5) * field.grid.dy_m, z: layer.z_m };
-      return { ...seed, seed, age: (((n * 37) % 101) / 101) * 18, fade: 1, history: [] };
-    });
+/** Upper bound on simultaneous streaks per layer. */
+const MAX_PARTICLES = 220;
+
+/** Small deterministic PRNG so the first frame is reproducible. */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-function reset(particle: Particle) {
+/**
+ * Random air point near a random solved sample of the layer. Seeds jitter inside
+ * the sample spacing so streaks never line up in rows along the sampling lattice.
+ */
+function spawnPoint(field: FlowField, layer: FlowLayer, random: () => number): { x: number; y: number; z: number } {
+  const { dx_m, dy_m } = field.grid;
+  const spacing = Math.max(1, Math.round(field.stride ?? 1));
+  const row = layer.vectors[Math.floor(random() * layer.vectors.length)];
+  const centre = { x: (row[0] + 0.5) * dx_m, y: (row[1] + 0.5) * dy_m, z: layer.z_m };
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const point = {
+      x: centre.x + (random() - 0.5) * spacing * dx_m,
+      y: centre.y + (random() - 0.5) * spacing * dy_m,
+      z: layer.z_m,
+    };
+    if (field.sample(point.x, point.y, point.z)) return point;
+  }
+  return centre;
+}
+
+export function createParticles(field: FlowField | null, k: number): Particle[] {
+  const layer = field?.layers?.get(k);
+  if (!field || !layer || !layer.vectors.length) return [];
+  const random = mulberry32(0x9e3779b9 ^ (k * 2654435761));
+  const count = Math.min(MAX_PARTICLES, layer.vectors.length);
+  return Array.from({ length: count }, () => {
+    const seed = spawnPoint(field, layer, random);
+    // Staggered ages so streaks do not all fade and respawn together.
+    return { ...seed, seed, age: random() * 18, fade: 1, history: [] };
+  });
+}
+
+function reset(field: FlowField, particle: Particle) {
+  const layer = field.layers?.get(Math.floor(particle.seed.z / field.grid.dz_m));
+  // Respawn somewhere new in the layer; returning to the same seed would rebuild rows.
+  if (layer?.vectors.length) particle.seed = spawnPoint(field, layer, Math.random);
   Object.assign(particle, particle.seed, { age: 0, history: [], fade: 0 });
 }
 
@@ -139,12 +179,12 @@ export function advance(field: FlowField | null, particles: Particle[], seconds:
     for (let step = 0; step < subdivisions; step++) {
       const velocity = field.sample(p.x, p.y, p.z);
       if (!velocity) {
-        reset(p);
+        reset(field, p);
         break;
       }
       const next: Vec3 = [p.x + velocity[0] * dt, p.y + velocity[1] * dt, p.z + velocity[2] * dt];
       if (!field.air(...next)) {
-        reset(p);
+        reset(field, p);
         break;
       }
       [p.x, p.y, p.z] = next;
@@ -152,7 +192,7 @@ export function advance(field: FlowField | null, particles: Particle[], seconds:
       // Finite lifetime keeps streaks spread over the domain: without it, particles
       // in open squares drift for minutes and pile up downwind, emptying the upwind side.
       if (p.age >= PARTICLE_LIFETIME_S) {
-        reset(p);
+        reset(field, p);
         break;
       }
       p.fade = Math.min(1, p.fade + dt / 3, (PARTICLE_LIFETIME_S - p.age) / 2);
