@@ -92,8 +92,6 @@ export interface ViewerState {
   layer: number;
   display: Display;
   selectedCell: Cell | null;
-  /** Building clicked on the map (map-options shows its height). */
-  selectedBuildingId: string | null;
   mapMode: MapMode;
   /** Id of the open tool panel from src/panels/index.ts, or null. */
   activePanel: string | null;

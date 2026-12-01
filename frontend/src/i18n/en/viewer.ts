@@ -86,7 +86,7 @@ const viewer = {
   cellInfoSolid: 'Building',
   cellInfoFailed: 'Unavailable',
 
-  buildingTooltip: '{id}\n{height} m, Illustrative facade',
+  buildingTooltip: 'Height: {height} m',
 
   scenarioDry: 'Dry season',
   scenarioWet: 'Wet season',

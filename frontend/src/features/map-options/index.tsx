@@ -1,9 +1,9 @@
 /**
- * Map-options panel (legacy #map-options): basemap, display layers, building note,
+ * Map-options panel (legacy #map-options): basemap, display layers,
  * and the PNG/CSV/JSON export.
  * Display options never change the simulation data.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { AppError, errorMessage } from '../../api/client';
 import { HelpTrigger } from '../../shared/ui/Help';
 import { useReportSnapshot } from '../../export/ExportProvider';
@@ -28,7 +28,6 @@ function MapOptionsPanel(_props: PanelProps) {
   const run = useViewer(selectCurrentRun);
   const entry = useViewer(selectCurrentEntry);
   const pendingRunId = useViewer((s) => s.pendingRunId);
-  const selectedBuildingId = useViewer((s) => s.selectedBuildingId);
   const drawing = useIsDrawing();
   const instance = useMapInstance();
   const snapshot = useReportSnapshot();
@@ -37,14 +36,6 @@ function MapOptionsPanel(_props: PanelProps) {
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<ExportNote | null>(null);
-
-  const buildingHeights = useMemo(() => {
-    const heights = new Map<string, number>();
-    for (const feature of bootstrap?.scene.buildings.features ?? [])
-      heights.set(feature.properties.source_feature_id, feature.properties.height_m);
-    return heights;
-  }, [bootstrap]);
-  const buildingHeight = selectedBuildingId ? buildingHeights.get(selectedBuildingId) : undefined;
 
   const grid = bootstrap?.grid;
   const windNote =
@@ -135,9 +126,6 @@ function MapOptionsPanel(_props: PanelProps) {
         </label>
         <HelpTrigger label={t('mapOptions.facadesHelpLabel')} text={t('mapOptions.facadesHelp')} />
       </div>
-      <p id="building-appearance-note" className="note" aria-live="polite">
-        {buildingHeight !== undefined ? t('mapOptions.buildingSelected', { height: formatNumber(buildingHeight) }) : ''}
-      </p>
       <label className="check">
         <input id="show-roads" type="checkbox" checked={layers.roads} onChange={(e) => setLayer('roads', e.target.checked)} />{' '}
         {t('mapOptions.roads')}

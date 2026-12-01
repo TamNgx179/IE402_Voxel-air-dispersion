@@ -125,20 +125,17 @@ describe('viewerReducer', () => {
     expect(reset.layer).toBe(2);
   });
 
-  test('cell and building selection can be set and cleared independently', () => {
-    const state = reduce(ready(), { type: 'cell/select', cell: { i: 1, j: 0 } }, { type: 'building/select', id: 'bldg-1' });
-    expect(state).toMatchObject({ selectedCell: { i: 1, j: 0 }, selectedBuildingId: 'bldg-1' });
-    const noCell = viewerReducer(state, { type: 'cell/select', cell: null });
-    expect(noCell).toMatchObject({ selectedCell: null, selectedBuildingId: 'bldg-1' });
-    const noBuilding = viewerReducer(state, { type: 'building/select', id: null });
-    expect(noBuilding).toMatchObject({ selectedCell: { i: 1, j: 0 }, selectedBuildingId: null });
+  test('cell selection can be set and cleared', () => {
+    const state = reduce(ready(), { type: 'cell/select', cell: { i: 1, j: 0 } });
+    expect(state.selectedCell).toEqual({ i: 1, j: 0 });
+    expect(viewerReducer(state, { type: 'cell/select', cell: null }).selectedCell).toBeNull();
   });
 
   test('mapMode/set to pan clears the selected cell, to cell keeps it', () => {
-    const state = reduce(ready(), { type: 'mapMode/set', mode: 'cell' }, { type: 'cell/select', cell: { i: 0, j: 1 } }, { type: 'building/select', id: 'x' });
+    const state = reduce(ready(), { type: 'mapMode/set', mode: 'cell' }, { type: 'cell/select', cell: { i: 0, j: 1 } });
     expect(viewerReducer(state, { type: 'mapMode/set', mode: 'cell' }).selectedCell).toEqual({ i: 0, j: 1 });
     const pan = viewerReducer(state, { type: 'mapMode/set', mode: 'pan' });
-    expect(pan).toMatchObject({ mapMode: 'pan', selectedCell: null, selectedBuildingId: 'x' });
+    expect(pan).toMatchObject({ mapMode: 'pan', selectedCell: null });
   });
 
   test('panel/open opens one panel at a time and null closes it', () => {
@@ -212,7 +209,6 @@ describe('viewerReducer', () => {
       { type: 'display/set', display: { multiplier: 3 } },
       { type: 'display/reset' },
       { type: 'cell/select', cell: { i: 1, j: 1 } },
-      { type: 'building/select', id: 'x' },
       { type: 'mapMode/set', mode: 'pan' },
       { type: 'panel/open', id: 'stats' },
       { type: 'layers/set', layer: 'grid', visible: false },

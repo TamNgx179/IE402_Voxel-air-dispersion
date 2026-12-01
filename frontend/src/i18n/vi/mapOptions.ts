@@ -16,7 +16,6 @@ const mapOptions: Messages<typeof en> = {
   facades: 'Chi tiết mặt đứng',
   facadesHelpLabel: 'Giải thích chi tiết mặt đứng',
   facadesHelp: 'Cửa sổ và vật liệu là minh họa. Hình khối và chiều cao tòa nhà lấy từ dữ liệu GIS.',
-  buildingSelected: 'Tòa nhà đã chọn, {height} m',
   roads: 'Đường',
   wind: 'Gió chuyển động',
   windHelpLabel: 'Giải thích gió chuyển động',

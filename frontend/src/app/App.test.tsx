@@ -29,6 +29,28 @@ async function renderApp(extraPanels: PanelDefinition[] = []) {
 }
 
 describe('viewer shell', () => {
+  test('building hover shows only localized height and clicking leaves the current panel unchanged', async () => {
+    const store = createViewerStore();
+    const fake = createFakeMapFactory();
+    const building = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[106.7,10.77],[106.701,10.77],[106.701,10.771],[106.7,10.771],[106.7,10.77]]] }, properties: { source_feature_id: 'way/private-id', height_m: 21 } };
+    render(<App store={store} api={fakeApi({ '/study-areas/area-1/scene': { buildings: { type: 'FeatureCollection', features: [building] }, roads: { type: 'FeatureCollection', features: [] } } })} mapFactory={fake.factory} panels={PANELS} />);
+    await waitFor(() => expect(store.getState().selectedRunId).toBe('real-run'));
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    const tooltip = fake.overlays[0].props.getTooltip as (info: unknown) => string | null;
+    expect(tooltip({ layer: { id: 'buildings' }, object: building })).toBe('Height: 21 m');
+    fireEvent.click(screen.getByRole('button', { name: 'Switch language to Vietnamese' }));
+    expect(tooltip({ layer: { id: 'buildings' }, object: building })).toBe('Chiều cao: 21 m');
+    expect(tooltip({ layer: { id: 'concentration' }, object: building })).toBeNull();
+    expect(tooltip({ layer: { id: 'buildings' }, object: { properties: { source_feature_id: 'missing' } } })).toBeNull();
+    const panelBefore = store.getState().activePanel;
+    const layers = fake.overlays[0].setProps.mock.calls.at(-1)?.[0].layers as Array<{ id: string; props: { onClick?: (info: unknown) => void; pickable?: boolean } }>;
+    const body = layers.find((layer) => layer.id === 'buildings')!;
+    expect(body.props.pickable).toBe(true);
+    act(() => body.props.onClick?.({ object: building }));
+    expect(store.getState().activePanel).toBe(panelBefore);
+    expect(document.getElementById('building-appearance-note')).not.toBeInTheDocument();
+  });
+
   test('loads bootstrap data, renders English by default and draws the core layers', async () => {
     const { fake } = await renderApp();
     expect(document.documentElement.lang).toBe('en');

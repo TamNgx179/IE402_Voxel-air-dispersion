@@ -25,7 +25,6 @@ export interface CoreContext {
   drawing: boolean;
   suppressConcentration: boolean;
   onCellClick(cell: Cell): void;
-  onBuildingClick(id: string): void;
 }
 
 export function concentrationLayer(ctx: CoreContext): Layer | null {
@@ -79,10 +78,6 @@ export function buildingLayer(ctx: CoreContext): Layer {
     getLineColor: [199, 207, 206],
     material: WALL_MATERIAL,
     pickable: state.mapMode === 'pan' && !ctx.drawing,
-    onClick: (info: PickingInfo) => {
-      const id = (info.object as { properties?: { source_feature_id?: string } } | undefined)?.properties?.source_feature_id;
-      if (id) ctx.onBuildingClick(id);
-    },
   });
 }
 
@@ -140,9 +135,6 @@ export function facadeLayers(ctx: CoreContext): Layer[] {
       getFillColor: (d) => d.color,
       material: false,
       pickable: state.mapMode === 'pan' && !ctx.drawing,
-      onClick: (info: PickingInfo<FacadePolygon>) => {
-        if (info.object) ctx.onBuildingClick(info.object.id);
-      },
     }),
   );
   return out;

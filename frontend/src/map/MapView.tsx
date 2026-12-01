@@ -150,7 +150,7 @@ export function MapView({ bootstrap, factory = createMapLibre, onBasemapUnavaila
           const building = id ? derived.appearance.features.get(id) : undefined;
           if (!building) return null;
           const { t: tr, formatNumber: fmt } = i18nRef.current;
-          return tr('viewer.buildingTooltip', { id: building.id, height: fmt(building.height) });
+          return tr('viewer.buildingTooltip', { height: fmt(building.height) });
         },
       },
     });
@@ -196,14 +196,6 @@ export function MapView({ bootstrap, factory = createMapLibre, onBasemapUnavaila
       store.dispatch({ type: 'cell/select', cell: { i: cell.i, j: cell.j } });
     }
 
-    function onBuildingClick(id: string) {
-      // Building clicks while drawing must not switch tools or cancel the draft.
-      if (registry.isDrawing()) return;
-      if (!derived.appearance.features.get(id)) return;
-      store.dispatch({ type: 'building/select', id });
-      store.dispatch({ type: 'panel/open', id: 'map-options' });
-    }
-
     function buildSceneLayers() {
       const state = store.getState();
       const ctx: CoreContext = {
@@ -219,7 +211,6 @@ export function MapView({ bootstrap, factory = createMapLibre, onBasemapUnavaila
         drawing: registry.isDrawing(),
         suppressConcentration: registry.concentrationSuppressed(),
         onCellClick,
-        onBuildingClick,
       };
       return [
         waterLayer(ctx),

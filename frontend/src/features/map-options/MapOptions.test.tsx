@@ -119,10 +119,10 @@ describe('map-options panel', () => {
     expect(panel().getByLabelText('Basemap')).toHaveValue('vector');
   });
 
-  test('shows selected building height and keeps downloads available without the information card', async () => {
-    const { store } = await renderApp();
-    act(() => store.dispatch({ type: 'building/select', id: 'way/42' }));
-    expect(document.getElementById('building-appearance-note')).toHaveTextContent('Selected building, 18.5 m');
+  test('omits building selection feedback and keeps downloads available', async () => {
+    await renderApp();
+    expect(document.getElementById('building-appearance-note')).not.toBeInTheDocument();
+    expect(panel().queryByText(/Selected building/)).not.toBeInTheDocument();
     expect(panel().queryByRole('button', { name: 'Result information' })).not.toBeInTheDocument();
     expect(panel().getByRole('button', { name: 'Download the result information (JSON)' })).toBeEnabled();
   });

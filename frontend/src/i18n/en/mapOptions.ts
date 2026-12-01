@@ -18,7 +18,6 @@ const mapOptions = {
   facades: 'Facade detail',
   facadesHelpLabel: 'Explain facade detail',
   facadesHelp: 'Windows and materials are illustrative. Building footprints and heights come from GIS data.',
-  buildingSelected: 'Selected building, {height} m',
   roads: 'Roads',
   wind: 'Moving wind',
   windHelpLabel: 'Explain moving wind',

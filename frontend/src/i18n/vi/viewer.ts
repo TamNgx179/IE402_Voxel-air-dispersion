@@ -88,7 +88,7 @@ const viewer: Messages<typeof en> = {
   cellInfoSolid: 'Tòa nhà',
   cellInfoFailed: 'Không tải được',
 
-  buildingTooltip: '{id}\n{height} m, Mặt đứng minh họa',
+  buildingTooltip: 'Chiều cao: {height} m',
 
   scenarioDry: 'Mùa khô',
   scenarioWet: 'Mùa mưa',

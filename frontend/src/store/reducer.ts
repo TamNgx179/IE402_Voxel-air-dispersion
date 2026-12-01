@@ -33,7 +33,6 @@ export type ViewerAction =
   | { type: 'display/set'; display: Partial<Display> }
   | { type: 'display/reset' }
   | { type: 'cell/select'; cell: Cell | null }
-  | { type: 'building/select'; id: string | null }
   | { type: 'mapMode/set'; mode: MapMode }
   /** Open a tool panel by registry id, or close all with null. */
   | { type: 'panel/open'; id: string | null }
@@ -55,7 +54,6 @@ export const initialState: ViewerState = {
   layer: 0,
   display: { multiplier: 1, background: 0 },
   selectedCell: null,
-  selectedBuildingId: null,
   mapMode: 'pan',
   activePanel: null,
   layers: { buildings: true, facades: true, roads: false, wind: true, grid: true },
@@ -104,8 +102,6 @@ export function viewerReducer(state: ViewerState, action: ViewerAction): ViewerS
       return { ...state, display: { multiplier: 1, background: 0 } };
     case 'cell/select':
       return { ...state, selectedCell: action.cell };
-    case 'building/select':
-      return { ...state, selectedBuildingId: action.id };
     case 'mapMode/set':
       return { ...state, mapMode: action.mode, selectedCell: action.mode === 'pan' ? null : state.selectedCell };
     case 'panel/open':
